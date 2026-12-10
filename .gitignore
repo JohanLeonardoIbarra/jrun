@@ -1,0 +1,6 @@
+# Compiled binary & release artifacts
+jrun
+dist/
+
+# jrun local cache
+.jrun/

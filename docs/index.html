@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>jrun — Documentación</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --amber: #d29922;
+      --code-bg: #0b0f14;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .layout {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.5rem;
+      margin-bottom: 2rem;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(88, 166, 255, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      margin-bottom: 0.75rem;
+    }
+    h1 { margin: 0 0 0.5rem; font-size: 2rem; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 1.05rem; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 1.25rem;
+    }
+    nav a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.9rem;
+      padding: 0.3rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    nav a:hover { border-color: var(--accent); }
+    section { margin-bottom: 2.5rem; }
+    h2 {
+      font-size: 1.35rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.4rem;
+      margin-bottom: 1rem;
+    }
+    h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; color: var(--accent); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.15rem;
+    }
+    .card h4 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--green); }
+    .card p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      margin: 0.6rem 0 1rem;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.12rem 0.35rem;
+      border-radius: 4px;
+    }
+    pre code { background: none; padding: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.75rem 0 1.25rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: var(--surface);
+    }
+    .note {
+      background: rgba(210, 153, 34, 0.1);
+      border-left: 3px solid var(--amber);
+      padding: 0.8rem 1rem;
+      border-radius: 0 6px 6px 0;
+      font-size: 0.92rem;
+      margin: 1rem 0;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <header>
+      <span class="badge">CLI en Go · Gradle · Maven · SDKMAN!</span>
+      <h1>jrun</h1>
+      <p class="subtitle">Ejecución rápida en terminal para proyectos Java y Spring Boot usando técnicas estilo IntelliJ IDEA.</p>
+      <nav>
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#instalacion">Instalación</a>
+        <a href="#comandos">Comandos</a>
+        <a href="#flags">Flags</a>
+        <a href="#sdkman">SDKMAN! y .sdkmanrc</a>
+      </nav>
+    </header>
+
+    <section id="como-funciona">
+      <h2>¿Por qué es más rápido que <code>gradlew bootRun</code>?</h2>
+      <div class="grid">
+        <div class="card">
+          <h4>1. Caché de Classpath</h4>
+          <p>Calcula un hash SHA-256 de tus archivos de build (<code>build.gradle*</code>, <code>pom.xml</code>, <code>.sdkmanrc</code>) y guarda el classpath en <code>.jrun/cache.json</code>.</p>
+        </div>
+        <div class="card">
+          <h4>2. Lanzamiento Directo JVM</h4>
+          <p>En <em>cache hit</em> evita Gradle/Maven y ejecuta <code>java @.jrun/run.argfile -XX:TieredStopAtLevel=1 MainClass</code>.</p>
+        </div>
+        <div class="card">
+          <h4>3. Compilación Incremental</h4>
+          <p>Compila solo archivos <code>.java</code> modificados con <code>javac</code> y sincroniza recursos, o delega al daemon si detecta Lombok/MapStruct/QueryDSL.</p>
+        </div>
+        <div class="card">
+          <h4>4. Modo Watch</h4>
+          <p>Observa cambios con <code>fsnotify</code> (debounce de 250 ms), recompila incrementalmente y reinicia la JVM automáticamente.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="instalacion">
+      <h2>Compilación e Instalación</h2>
+      <p>Requisitos: <strong>Go</strong> y <strong>SDKMAN!</strong> (<code>~/.sdkman</code>).</p>
+      <pre><code># Compilar binario local
+go build -o jrun .
+
+# O instalar globalmente en $GOPATH/bin
+go install .</code></pre>
+    </section>
+
+    <section id="comandos">
+      <h2>Comandos Principales</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Comando</th>
+            <th>Descripción</th>
+            <th>Ejemplo</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>jrun doctor</code></td>
+            <td>Verifica SDKMAN!, JDKs/Gradle/Maven instalados, binarios en <code>PATH</code> y detección del proyecto.</td>
+            <td><code>jrun doctor -C /ruta/proyecto</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun run</code></td>
+            <td>Resuelve/usa caché, compila cambios incrementales y lanza la aplicación directamente en la JVM.</td>
+            <td><code>jrun run -- --server.port=8081</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun watch</code></td>
+            <td>Monitorea <code>src/main</code>, recursos y build files; recompila y reinicia la JVM al guardar.</td>
+            <td><code>jrun watch -C /ruta/proyecto</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun sdk list</code></td>
+            <td>Lista versiones instaladas en <code>~/.sdkman/candidates</code> (<code>java</code>, <code>gradle</code>, <code>maven</code>).</td>
+            <td><code>jrun sdk list java</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun sdk env</code></td>
+            <td>Muestra <code>JAVA_HOME</code>, <code>GRADLE_HOME</code>, <code>MAVEN_HOME</code> y <code>PATH</code> resueltos para el proyecto.</td>
+            <td><code>jrun sdk env</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun sdk install</code></td>
+            <td>Instala una versión usando <code>sdkman-init.sh</code>.</td>
+            <td><code>jrun sdk install java 21.0.5-tem</code></td>
+          </tr>
+          <tr>
+            <td><code>jrun clean</code></td>
+            <td>Elimina la caché local <code>.jrun/</code> del proyecto.</td>
+            <td><code>jrun clean</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="flags">
+      <h2>Flags Disponibles</h2>
+      <h3>Globales</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Descripción</th></tr></thead>
+        <tbody>
+          <tr><td><code>-C, --dir &lt;ruta&gt;</code></td><td>Directorio del proyecto (por defecto <code>.</code>).</td></tr>
+          <tr><td><code>-v, --verbose</code></td><td>Muestra los comandos exactos ejecutados internamente.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Para <code>run</code> y <code>watch</code></h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Aplica en</th><th>Descripción</th></tr></thead>
+        <tbody>
+          <tr><td><code>--refresh</code></td><td><code>run</code>, <code>watch</code></td><td>Fuerza la re-resolución de classpath y clase principal vía Gradle/Maven.</td></tr>
+          <tr><td><code>--no-fast-startup</code></td><td><code>run</code>, <code>watch</code></td><td>Desactiva el flag <code>-XX:TieredStopAtLevel=1</code>.</td></tr>
+          <tr><td><code>--main &lt;fqcn&gt;</code></td><td><code>run</code>, <code>watch</code></td><td>Sobrescribe la clase principal detectada.</td></tr>
+          <tr><td><code>--jvm-arg &lt;arg&gt;</code></td><td><code>run</code>, <code>watch</code></td><td>Agrega argumentos extra a la JVM (repetible, ej. <code>--jvm-arg -Xmx512m</code>).</td></tr>
+          <tr><td><code>--auto-install</code></td><td><code>run</code>, <code>watch</code></td><td>Instala automáticamente versiones faltantes declaradas en <code>.sdkmanrc</code>.</td></tr>
+          <tr><td><code>--dry-run</code></td><td><code>run</code></td><td>Imprime el comando <code>java</code> final sin ejecutarlo.</td></tr>
+          <tr><td><code>--compile</code></td><td><code>run</code></td><td>Fuerza compilación vía Gradle/Maven en <em>cache hit</em>.</td></tr>
+          <tr><td><code>--force-build-tool</code></td><td><code>watch</code></td><td>Usa siempre Gradle/Maven en lugar de <code>javac</code> directo al detectar cambios.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="sdkman">
+      <h2>Integración con SDKMAN! y <code>.sdkmanrc</code></h2>
+      <p>Si el proyecto incluye un archivo <code>.sdkmanrc</code> en su raíz, <code>jrun</code> selecciona automáticamente las versiones correspondientes desde <code>~/.sdkman/candidates/</code>:</p>
+      <pre><code># .sdkmanrc
+java=25.0.4-amzn
+gradle=8.10.2</code></pre>
+      <div class="note">
+        Si alguna versión declarada en <code>.sdkmanrc</code> no está instalada, puedes instalarla manualmente con <code>jrun sdk install &lt;tool&gt; &lt;version&gt;</code> o ejecutar <code>jrun run --auto-install</code>.
+      </div>
+    </section>
+
+    <footer>
+      jrun · Proyecto en <code>/Users/johan/Code/gradle-tools</code>
+    </footer>
+  </div>
+</body>
+</html>
