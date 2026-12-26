@@ -4,58 +4,54 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/johan/gradle-tools/internal/sdkman"
 )
 
-func TestDetectGradleAndSdkmanrc(t *testing.T) {
-	sdkRoot := t.TempDir()
-	java17 := filepath.Join(sdkRoot, "candidates", "java", "17.0.9-graalce")
-	if err := os.MkdirAll(java17, 0o755); err != nil {
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mgr := &sdkman.Manager{RootDir: sdkRoot}
-
-	projDir := t.TempDir()
-	for _, name := range []string{"build.gradle.kts", "gradlew"} {
-		if err := os.WriteFile(filepath.Join(projDir, name), []byte(""), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rc := "java=17.0.9-graalce\ngradle=8.10.2\n"
-	if err := os.WriteFile(filepath.Join(projDir, ".sdkmanrc"), []byte(rc), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
-	}
-
-	info, err := Detect(projDir, mgr)
-	if err != nil {
-		t.Fatalf("Detect error: %v", err)
-	}
-	if info.BuildSystem != BuildGradle {
-		t.Errorf("BuildSystem = %q, want %q", info.BuildSystem, BuildGradle)
-	}
-	if info.WrapperPath == "" {
-		t.Error("expected WrapperPath to be detected")
-	}
-	if !info.Tools["java"].Resolved || info.Tools["java"].Candidate.Version != "17.0.9-graalce" {
-		t.Errorf("expected java 17.0.9-graalce resolved, got %+v", info.Tools["java"])
-	}
-	if !info.Tools["gradle"].Missing {
-		t.Errorf("expected gradle 8.10.2 to be marked Missing, got %+v", info.Tools["gradle"])
 	}
 }
 
-func TestDetectMaven(t *testing.T) {
-	projDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(projDir, "pom.xml"), []byte("<project/>"), 0o644); err != nil {
+func TestDetect(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
+	p := func(s string) string { return filepath.Join(base, filepath.FromSlash(s)) }
+	write(t, p("g/settings.gradle"), "")
+	write(t, p("g/app/build.gradle.kts"), "")
+	write(t, p("solo/build.gradle"), "")
+	write(t, p("m/pom.xml"), "<modules><module>libs/core</module></modules>")
+	write(t, p("m/libs/core/pom.xml"), "<project/>")
+	write(t, p("m/otro/pom.xml"), "<project/>")
+	write(t, p("s/a/b/X.java"), "package a.b;\nclass X {}")
+	write(t, p("s/Y.java"), "class Y {}")
 
-	info, err := Detect(projDir, nil)
-	if err != nil {
-		t.Fatalf("Detect error: %v", err)
-	}
-	if info.BuildSystem != BuildMaven {
-		t.Errorf("BuildSystem = %q, want %q", info.BuildSystem, BuildMaven)
+	for _, c := range []struct{ name, dir, file, root, build string }{
+		{"módulo gradle sube a settings", "g/app", "", "g", Gradle},
+		{"gradle sin settings", "solo", "", "solo", Gradle},
+		{"módulo maven anidado", "m/libs/core", "", "m", Maven},
+		{"pom no declarado como módulo", "m/otro", "", "m/otro", Maven},
+		{"carpeta simple", "s", "", "s", Simple},
+		{"archivo con paquete", "s", "a/b/X.java", "s", Simple},
+		{"archivo sin paquete", ".", "s/Y.java", "s", Simple},
+		{"archivo dentro de un build", "s", "../g/app/Main.java", "g", Gradle},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.build == Gradle && c.file != "" {
+				write(t, p("g/app/Main.java"), "class Main {}")
+			}
+			info, err := Detect(p(c.dir), c.file, p("home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Root != p(c.root) || info.Build != c.build {
+				t.Errorf("got %s %s, want %s %s", info.Root, info.Build, p(c.root), c.build)
+			}
+		})
 	}
 }

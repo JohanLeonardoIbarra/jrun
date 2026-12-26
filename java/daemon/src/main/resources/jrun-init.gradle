@@ -1,0 +1,76 @@
+allprojects { proj ->
+    proj.afterEvaluate {
+        if (!proj.plugins.hasPlugin('java')) {
+            return
+        }
+        def main = proj.sourceSets.main
+        def compileJava = proj.tasks.getByName(main.compileJavaTaskName)
+        proj.tasks.register('jrunModel') { task ->
+            task.outputs.upToDateWhen { false }
+            task.dependsOn(main.processResourcesTaskName)
+            task.dependsOn(main.java)
+            // Generadores de código enganchados a compileJava, sin compilar ni empaquetar nada.
+            task.dependsOn(proj.provider {
+                compileJava.taskDependencies.getDependencies(compileJava).findAll {
+                    it.project == proj && !(it instanceof JavaCompile) && !(it instanceof AbstractArchiveTask)
+                }
+            })
+            task.doLast {
+                def deps = { conf ->
+                    conf.incoming.artifacts.artifacts.collect { a ->
+                        def id = a.id.componentIdentifier
+                        if (id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier
+                                && proj.rootProject.findProject(id.projectPath)?.plugins?.hasPlugin('java')
+                                && !a.file.name.contains('test-fixtures')) {
+                            return [module: id.projectPath]
+                        }
+                        [path: a.file.absolutePath]
+                    }.unique()
+                }
+                def dirs = { files -> files.collect { it.absolutePath } }
+                def ext = { String name, String prop ->
+                    def e = proj.extensions.findByName(name)
+                    e != null && e.hasProperty(prop) && e[prop] instanceof Provider ? e[prop].getOrNull() : null
+                }
+                def runTask = proj.tasks.findByName('bootRun') ?: proj.tasks.findByName('run')
+                def jvm = []
+                if (runTask instanceof JavaExec) {
+                    jvm.addAll(runTask.jvmArgs ?: [])
+                    runTask.systemProperties.each { k, v -> if (v != null) jvm << "-D$k=$v".toString() }
+                }
+                def opts = compileJava.options
+                def args = opts.hasProperty('allCompilerArgs') ? opts.allCompilerArgs : opts.compilerArgs
+                def home = null
+                if (compileJava.hasProperty('javaCompiler') && compileJava.javaCompiler.isPresent()) {
+                    home = compileJava.javaCompiler.get().metadata.installationPath.asFile.absolutePath
+                }
+                def unsupported = ['kotlin', 'groovy', 'scala'].find { l ->
+                    def d = proj.file("src/main/$l")
+                    d.isDirectory() && !proj.fileTree(d).isEmpty()
+                }
+                def model = [
+                    id           : proj.path,
+                    dir          : proj.projectDir.absolutePath,
+                    sourceDirs   : dirs(main.java.srcDirs),
+                    resourceDirs : dirs(main.resources.srcDirs),
+                    toolResources: main.output.resourcesDir?.absolutePath,
+                    compile      : deps(proj.configurations[main.compileClasspathConfigurationName]),
+                    runtime      : deps(proj.configurations[main.runtimeClasspathConfigurationName]),
+                    processorPath: dirs(opts.annotationProcessorPath?.files ?: []),
+                    args         : args.collect { it.toString() },
+                    release      : opts.hasProperty('release') ? opts.release.getOrNull() : null,
+                    source       : compileJava.sourceCompatibility,
+                    target       : compileJava.targetCompatibility,
+                    encoding     : opts.encoding,
+                    mainClass    : ext('springBoot', 'mainClass') ?: ext('application', 'mainClass'),
+                    jvmArgs      : jvm.collect { it.toString() },
+                    javaHome     : home,
+                    unsupported  : unsupported
+                ]
+                def name = proj.path.replaceAll('[^A-Za-z0-9._-]+', '_')
+                new File(System.getProperty('jrun.out'), name + '.json')
+                        .setText(groovy.json.JsonOutput.toJson(model), 'UTF-8')
+            }
+        }
+    }
+}

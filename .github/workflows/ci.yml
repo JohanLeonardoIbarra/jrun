@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        java: ["17", "21", "25"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # El último JDK de la lista queda en JAVA_HOME; los demás en JAVA_HOME_<versión>_<arquitectura>.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+            ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.2.1"
+      - name: JAR y pruebas de Java
+        run: gradle assets :daemon:test
+        working-directory: java
+      - name: Pruebas de Go
+        run: test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 ./...
+      - name: Pruebas de extremo a extremo
+        run: go test -count=1 -tags e2e -timeout 10m ./test/e2e

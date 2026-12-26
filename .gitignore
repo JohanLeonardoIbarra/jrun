@@ -1,6 +1,12 @@
-# Compiled binary & release artifacts
-jrun
+# Binario y artefactos
+/jrun
 dist/
 
-# jrun local cache
+# Caché local de jrun
 .jrun/
+
+# Build de Java
+.gradle/
+build/
+target/
+internal/assets/jars/*.jar

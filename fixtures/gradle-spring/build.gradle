@@ -1,0 +1,13 @@
+plugins {
+    id 'org.springframework.boot' version '3.5.8' apply false
+}
+
+subprojects {
+    apply plugin: 'java-library'
+    repositories { mavenCentral() }
+    java { sourceCompatibility = JavaVersion.VERSION_17 }
+    dependencies {
+        compileOnly 'org.projectlombok:lombok:1.18.42'
+        annotationProcessor 'org.projectlombok:lombok:1.18.42'
+    }
+}

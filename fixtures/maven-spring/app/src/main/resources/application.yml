@@ -1,0 +1,4 @@
+demo:
+  version: @project.version@
+server:
+  port: 18081

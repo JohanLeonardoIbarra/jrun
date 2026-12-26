@@ -1,6 +1,6 @@
 package main
 
-import "github.com/johan/gradle-tools/cmd"
+import "github.com/JohanLeonardoIbarra/jrun/cmd"
 
 func main() {
 	cmd.Execute()

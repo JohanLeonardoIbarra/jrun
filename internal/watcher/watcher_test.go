@@ -1,26 +1,53 @@
 package watcher
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
-func TestFileAndDirFilters(t *testing.T) {
-	if !IsIgnoredDir("build") || !IsIgnoredDir("target") || !IsIgnoredDir(".jrun") {
-		t.Error("expected build, target, .jrun to be ignored")
+func TestWatch(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	if err := os.MkdirAll(filepath.Join(src, "a"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if IsIgnoredDir("src") {
-		t.Error("src should not be ignored")
+	w, err := New()
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer w.Close()
+	w.Set(map[string]bool{root: false, src: true})
+	time.Sleep(50 * time.Millisecond)
 
-	if !IsBuildFile("/proj/build.gradle.kts") || !IsBuildFile("/proj/.sdkmanrc") {
-		t.Error("expected build.gradle.kts and .sdkmanrc to be build files")
+	step := func(name, path string, want bool) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if err := os.WriteFile(filepath.Join(root, path), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wait := time.Second
+		if !want {
+			wait = 250 * time.Millisecond
+		}
+		select {
+		case <-w.Changes:
+			if !want {
+				t.Errorf("%s: aviso inesperado", name)
+			}
+		case <-time.After(wait):
+			if want {
+				t.Errorf("%s: no hubo aviso", name)
+			}
+		}
 	}
-	if IsBuildFile("/proj/src/main/java/App.java") {
-		t.Error("App.java is not a build file")
-	}
-
-	if !IsRelevantFile("/proj/src/main/java/App.java") || !IsRelevantFile("/proj/src/main/resources/application.yml") {
-		t.Error("expected .java and .yml to be relevant")
-	}
-	if IsRelevantFile("/proj/README.md") {
-		t.Error("README.md should not trigger compile")
-	}
+	step("fuente", "src/a/X.java", true)
+	step("temporal de vim", "src/a/X.java~", false)
+	step("archivo ajeno en la raíz", "notas.txt", false)
+	step("build en la raíz", "build.gradle", true)
+	step("carpeta nueva", "src/b/c/Y.java", true)
 }

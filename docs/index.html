@@ -137,141 +137,104 @@
 <body>
   <div class="layout">
     <header>
-      <span class="badge">CLI en Go · Gradle · Maven · SDKMAN!</span>
+      <span class="badge">Java · Spring Boot · Gradle · Maven</span>
       <h1>jrun</h1>
-      <p class="subtitle">Ejecución rápida en terminal para proyectos Java y Spring Boot usando técnicas estilo IntelliJ IDEA.</p>
+      <p class="subtitle">Compila y ejecuta proyectos Java desde la terminal con la rapidez de un IDE.</p>
       <nav>
         <a href="#como-funciona">Cómo funciona</a>
         <a href="#instalacion">Instalación</a>
         <a href="#comandos">Comandos</a>
-        <a href="#flags">Flags</a>
-        <a href="#sdkman">SDKMAN! y .sdkmanrc</a>
+        <a href="#opciones">Opciones</a>
+        <a href="#dev">Recarga al guardar</a>
+        <a href="#limites">Límites</a>
       </nav>
     </header>
 
     <section id="como-funciona">
-      <h2>¿Por qué es más rápido que <code>gradlew bootRun</code>?</h2>
+      <h2>Cómo funciona</h2>
+      <p>Un daemon en segundo plano mantiene javac caliente y el estado del proyecto en memoria. Gradle y Maven solo
+        se usan para leer el proyecto; compilar, ejecutar y recargar cambios lo hace jrun.</p>
       <div class="grid">
-        <div class="card">
-          <h4>1. Caché de Classpath</h4>
-          <p>Calcula un hash SHA-256 de tus archivos de build (<code>build.gradle*</code>, <code>pom.xml</code>, <code>.sdkmanrc</code>) y guarda el classpath en <code>.jrun/cache.json</code>.</p>
-        </div>
-        <div class="card">
-          <h4>2. Lanzamiento Directo JVM</h4>
-          <p>En <em>cache hit</em> evita Gradle/Maven y ejecuta <code>java @.jrun/run.argfile -XX:TieredStopAtLevel=1 MainClass</code>.</p>
-        </div>
-        <div class="card">
-          <h4>3. Compilación Incremental</h4>
-          <p>Compila solo archivos <code>.java</code> modificados con <code>javac</code> y sincroniza recursos, o delega al daemon si detecta Lombok/MapStruct/QueryDSL.</p>
-        </div>
-        <div class="card">
-          <h4>4. Modo Watch</h4>
-          <p>Observa cambios con <code>fsnotify</code> (debounce de 250 ms), recompila incrementalmente y reinicia la JVM automáticamente.</p>
-        </div>
+        <div class="card"><h4>Compilación incremental</h4><p>Recompila el archivo que cambió y, si cambió su API, a quienes la usan. También entre módulos.</p></div>
+        <div class="card"><h4>Procesadores en caliente</h4><p>Lombok y MapStruct se ejecutan dentro del daemon.</p></div>
+        <div class="card"><h4>Hot swap</h4><p>El código cambia sin reiniciar la app cuando la JVM lo permite.</p></div>
+        <div class="card"><h4>Arranque con AppCDS</h4><p>Las clases de las dependencias se guardan ya procesadas tras la primera ejecución.</p></div>
       </div>
+    </section>
+
+    <section id="archivos">
+      <h2>Qué guarda y dónde</h2>
+      <table>
+        <tr><th>Lugar</th><th>Contenido</th></tr>
+        <tr><td><code>target/classes</code></td><td>Clases y recursos de cada módulo, igual que Maven y los IDE</td></tr>
+        <tr><td><code>target/generated-sources/annotations</code></td><td>Código generado por los procesadores</td></tr>
+        <tr><td><code>.jrun/</code></td><td>Módulos, dependencias entre clases y huellas de cada archivo</td></tr>
+        <tr><td>Memoria del daemon</td><td>Lo mismo que <code>.jrun/</code>, más javac y las bibliotecas ya abiertas</td></tr>
+      </table>
     </section>
 
     <section id="instalacion">
-      <h2>Compilación e Instalación</h2>
-      <p>Requisitos: <strong>Go</strong> y <strong>SDKMAN!</strong> (<code>~/.sdkman</code>).</p>
-      <pre><code># Compilar binario local
-go build -o jrun .
-
-# O instalar globalmente en $GOPATH/bin
-go install .</code></pre>
+      <h2>Instalación</h2>
+      <p>Funciona en Linux, WSL y macOS. Hace falta un JDK 17 o superior; el proyecto puede usar otro, desde Java 8.</p>
+      <p>Descarga el paquete de tu sistema de la página de <em>releases</em> y deja <code>jrun</code> en tu
+        <code>PATH</code>, o compílalo con Go, Gradle y un JDK 21 o superior:</p>
+      <pre><code>scripts/build.sh    # crea dist/jrun</code></pre>
     </section>
 
     <section id="comandos">
-      <h2>Comandos Principales</h2>
+      <h2>Comandos</h2>
       <table>
-        <thead>
-          <tr>
-            <th>Comando</th>
-            <th>Descripción</th>
-            <th>Ejemplo</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>jrun doctor</code></td>
-            <td>Verifica SDKMAN!, JDKs/Gradle/Maven instalados, binarios en <code>PATH</code> y detección del proyecto.</td>
-            <td><code>jrun doctor -C /ruta/proyecto</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun run</code></td>
-            <td>Resuelve/usa caché, compila cambios incrementales y lanza la aplicación directamente en la JVM.</td>
-            <td><code>jrun run -- --server.port=8081</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun watch</code></td>
-            <td>Monitorea <code>src/main</code>, recursos y build files; recompila y reinicia la JVM al guardar.</td>
-            <td><code>jrun watch -C /ruta/proyecto</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun sdk list</code></td>
-            <td>Lista versiones instaladas en <code>~/.sdkman/candidates</code> (<code>java</code>, <code>gradle</code>, <code>maven</code>).</td>
-            <td><code>jrun sdk list java</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun sdk env</code></td>
-            <td>Muestra <code>JAVA_HOME</code>, <code>GRADLE_HOME</code>, <code>MAVEN_HOME</code> y <code>PATH</code> resueltos para el proyecto.</td>
-            <td><code>jrun sdk env</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun sdk install</code></td>
-            <td>Instala una versión usando <code>sdkman-init.sh</code>.</td>
-            <td><code>jrun sdk install java 21.0.5-tem</code></td>
-          </tr>
-          <tr>
-            <td><code>jrun clean</code></td>
-            <td>Elimina la caché local <code>.jrun/</code> del proyecto.</td>
-            <td><code>jrun clean</code></td>
-          </tr>
-        </tbody>
+        <tr><th>Comando</th><th>Qué hace</th></tr>
+        <tr><td><code>jrun run [Archivo.java] [-- args]</code></td><td>Compila lo que cambió y ejecuta la app</td></tr>
+        <tr><td><code>jrun dev [Archivo.java] [-- args]</code></td><td>Igual, y aplica los cambios al guardar</td></tr>
+        <tr><td><code>jrun reload</code></td><td>Pide al <code>jrun dev</code> del proyecto que aplique los cambios</td></tr>
+        <tr><td><code>jrun build</code></td><td>Compila sin ejecutar</td></tr>
+        <tr><td><code>jrun status</code>, <code>jrun stop</code></td><td>Muestra o detiene los daemons</td></tr>
+        <tr><td><code>jrun doctor</code></td><td>Revisa el JDK, el proyecto y el entorno</td></tr>
+        <tr><td><code>jrun jdk install [versión]</code></td><td>Instala un JDK en <code>~/.jdks</code>; sin versión, la última LTS</td></tr>
+        <tr><td><code>jrun clean</code></td><td>Borra <code>.jrun</code> y lo que jrun dejó en <code>target</code></td></tr>
       </table>
     </section>
 
-    <section id="flags">
-      <h2>Flags Disponibles</h2>
-      <h3>Globales</h3>
+    <section id="opciones">
+      <h2>Opciones</h2>
       <table>
-        <thead><tr><th>Flag</th><th>Descripción</th></tr></thead>
-        <tbody>
-          <tr><td><code>-C, --dir &lt;ruta&gt;</code></td><td>Directorio del proyecto (por defecto <code>.</code>).</td></tr>
-          <tr><td><code>-v, --verbose</code></td><td>Muestra los comandos exactos ejecutados internamente.</td></tr>
-        </tbody>
+        <tr><th>Opción</th><th>Qué hace</th></tr>
+        <tr><td><code>-C &lt;carpeta&gt;</code></td><td>Carpeta del proyecto</td></tr>
+        <tr><td><code>--module</code>, <code>--main</code></td><td>Módulo o clase principal, si hay varios</td></tr>
+        <tr><td><code>--jvm-arg &lt;arg&gt;</code></td><td>Argumento para la JVM; se puede repetir</td></tr>
+        <tr><td><code>--debug[=puerto]</code></td><td>Abre el puerto de depuración (5005)</td></tr>
+        <tr><td><code>--refresh</code></td><td>Vuelve a importar el proyecto y recompila todo</td></tr>
+        <tr><td><code>--dry-run</code></td><td>En <code>run</code>: muestra el comando <code>java</code></td></tr>
+        <tr><td><code>--no-watch</code></td><td>En <code>dev</code>: recarga solo con <code>jrun reload</code></td></tr>
+        <tr><td><code>-v</code></td><td>Muestra la salida de Gradle/Maven y el comando <code>java</code></td></tr>
       </table>
+      <p>El perfil o el puerto de Spring van después de <code>--</code>:</p>
+      <pre><code>jrun dev -- --spring.profiles.active=dev --server.port=8081</code></pre>
+    </section>
 
-      <h3>Para <code>run</code> y <code>watch</code></h3>
+    <section id="dev">
+      <h2>Recarga al guardar</h2>
       <table>
-        <thead><tr><th>Flag</th><th>Aplica en</th><th>Descripción</th></tr></thead>
-        <tbody>
-          <tr><td><code>--refresh</code></td><td><code>run</code>, <code>watch</code></td><td>Fuerza la re-resolución de classpath y clase principal vía Gradle/Maven.</td></tr>
-          <tr><td><code>--no-fast-startup</code></td><td><code>run</code>, <code>watch</code></td><td>Desactiva el flag <code>-XX:TieredStopAtLevel=1</code>.</td></tr>
-          <tr><td><code>--main &lt;fqcn&gt;</code></td><td><code>run</code>, <code>watch</code></td><td>Sobrescribe la clase principal detectada.</td></tr>
-          <tr><td><code>--jvm-arg &lt;arg&gt;</code></td><td><code>run</code>, <code>watch</code></td><td>Agrega argumentos extra a la JVM (repetible, ej. <code>--jvm-arg -Xmx512m</code>).</td></tr>
-          <tr><td><code>--auto-install</code></td><td><code>run</code>, <code>watch</code></td><td>Instala automáticamente versiones faltantes declaradas en <code>.sdkmanrc</code>.</td></tr>
-          <tr><td><code>--dry-run</code></td><td><code>run</code></td><td>Imprime el comando <code>java</code> final sin ejecutarlo.</td></tr>
-          <tr><td><code>--compile</code></td><td><code>run</code></td><td>Fuerza compilación vía Gradle/Maven en <em>cache hit</em>.</td></tr>
-          <tr><td><code>--force-build-tool</code></td><td><code>watch</code></td><td>Usa siempre Gradle/Maven en lugar de <code>javac</code> directo al detectar cambios.</td></tr>
-        </tbody>
+        <tr><th>Cambio</th><th>Resultado</th></tr>
+        <tr><td>Cuerpo de un método</td><td>Hot swap</td></tr>
+        <tr><td><code>static/</code>, <code>public/</code>, <code>templates/</code></td><td>Se copia, sin tocar la app</td></tr>
+        <tr><td>Campos, métodos, lambdas o herencia</td><td>Reinicio (hot swap con JetBrains Runtime)</td></tr>
+        <tr><td>Anotaciones, constructores, valores iniciales, <code>main</code>, <code>@Bean</code></td><td>Reinicio</td></tr>
+        <tr><td><code>application.yml</code> y demás recursos</td><td>Reinicio</td></tr>
+        <tr><td>No compila</td><td>La app sigue con la versión anterior</td></tr>
       </table>
     </section>
 
-    <section id="sdkman">
-      <h2>Integración con SDKMAN! y <code>.sdkmanrc</code></h2>
-      <p>Si el proyecto incluye un archivo <code>.sdkmanrc</code> en su raíz, <code>jrun</code> selecciona automáticamente las versiones correspondientes desde <code>~/.sdkman/candidates/</code>:</p>
-      <pre><code># .sdkmanrc
-java=25.0.4-amzn
-gradle=8.10.2</code></pre>
-      <div class="note">
-        Si alguna versión declarada en <code>.sdkmanrc</code> no está instalada, puedes instalarla manualmente con <code>jrun sdk install &lt;tool&gt; &lt;version&gt;</code> o ejecutar <code>jrun run --auto-install</code>.
-      </div>
+    <section id="limites">
+      <h2>Límites</h2>
+      <div class="note">En WSL, deja los proyectos en el disco de Linux. En <code>/mnt/c</code> todo es más lento y los
+        avisos de cambios pueden no llegar.</div>
+      <p>jrun solo compila Java, no ejecuta tests e ignora <code>module-info.java</code>. El
+        <a href="https://github.com/JohanLeonardoIbarra/jrun#límites">README</a> tiene la lista completa.</p>
     </section>
 
-    <footer>
-      jrun · Proyecto en <code>/Users/johan/Code/gradle-tools</code>
-    </footer>
+    <footer>jrun</footer>
   </div>
 </body>
 </html>

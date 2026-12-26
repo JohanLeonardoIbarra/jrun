@@ -1,7 +1,7 @@
+// Package watcher avisa cuando cambian los archivos de un proyecto.
 package watcher
 
 import (
-	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,159 +12,137 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Event summarizes a debounced batch of filesystem changes.
-type Event struct {
-	Files            []string
-	BuildFileChanged bool
+const debounce = 50 * time.Millisecond
+
+// Watcher agrupa ráfagas de cambios en un solo aviso.
+type Watcher struct {
+	// Changes recibe un aviso por cada ráfaga. El daemon averigua qué cambió.
+	Changes chan struct{}
+
+	fs   *fsnotify.Watcher
+	set  chan map[string]bool
+	done chan struct{}
 }
 
-// IsIgnoredDir reports whether a directory should be skipped by the watcher.
-func IsIgnoredDir(name string) bool {
-	switch name {
-	case ".git", ".jrun", ".gradle", ".idea", "build", "target", "out", "node_modules":
-		return true
-	default:
-		return false
-	}
-}
-
-// IsBuildFile reports whether a changed path is a build/toolchain configuration file.
-func IsBuildFile(path string) bool {
-	base := filepath.Base(path)
-	switch base {
-	case "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
-		"gradle.properties", "libs.versions.toml", "pom.xml", ".sdkmanrc":
-		return true
-	default:
-		return false
-	}
-}
-
-// IsRelevantFile reports whether a file change should trigger a compile/reload cycle.
-func IsRelevantFile(path string) bool {
-	if IsBuildFile(path) {
-		return true
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".java", ".kt", ".yml", ".yaml", ".properties", ".xml", ".sql", ".html", ".json":
-		return true
-	default:
-		return false
-	}
-}
-
-// Watch monitors projectDir for source, resource, and build-file changes,
-// calling onChange with debounced batches until ctx is canceled.
-func Watch(ctx context.Context, projectDir string, debounce time.Duration, onChange func(Event)) error {
-	if debounce <= 0 {
-		debounce = 200 * time.Millisecond
-	}
-
-	w, err := fsnotify.NewWatcher()
+// New crea un vigilante sin carpetas.
+func New() (*Watcher, error) {
+	f, err := fsnotify.NewWatcher()
 	if err != nil {
-		return fmt.Errorf("create fsnotify watcher: %w", err)
+		return nil, fmt.Errorf("no se pueden vigilar archivos: %w", err)
 	}
-	defer w.Close()
+	w := &Watcher{Changes: make(chan struct{}, 1), fs: f, set: make(chan map[string]bool), done: make(chan struct{})}
+	go w.loop()
+	return w, nil
+}
 
-	// Watch project root for build files (.sdkmanrc, build.gradle*, pom.xml).
-	if err := w.Add(projectDir); err != nil {
-		return fmt.Errorf("watch %s: %w", projectDir, err)
+// Set añade carpetas; el valor indica si también se vigilan sus subcarpetas.
+func (w *Watcher) Set(dirs map[string]bool) {
+	select {
+	case w.set <- dirs:
+	case <-w.done:
 	}
+}
 
-	for _, sub := range []string{filepath.Join("src", "main"), "gradle"} {
-		target := filepath.Join(projectDir, sub)
-		if _, err := os.Stat(target); err == nil {
-			if err := addRecursive(w, target); err != nil {
-				return err
-			}
-		}
-	}
+// Close detiene la vigilancia.
+func (w *Watcher) Close() { _ = w.fs.Close() }
 
-	var timer *time.Timer
-	var timerCh <-chan time.Time
-	pending := make(map[string]struct{})
-	buildChanged := false
-
-	flush := func() {
-		if len(pending) == 0 {
-			return
-		}
-		files := make([]string, 0, len(pending))
-		for f := range pending {
-			files = append(files, f)
-		}
-		ev := Event{
-			Files:            files,
-			BuildFileChanged: buildChanged,
-		}
-		pending = make(map[string]struct{})
-		buildChanged = false
-		onChange(ev)
-	}
-
+func (w *Watcher) loop() {
+	defer close(w.done)
+	recursive := map[string]bool{}
+	var timer <-chan time.Time
 	for {
 		select {
-		case <-ctx.Done():
-			if timer != nil {
-				timer.Stop()
+		case dirs := <-w.set:
+			for d, rec := range dirs {
+				if was, ok := recursive[d]; ok && (was || !rec) {
+					continue
+				}
+				recursive[d] = rec
+				if rec {
+					w.addTree(d)
+				} else {
+					w.add(d)
+				}
 			}
-			return nil
-		case ev, ok := <-w.Events:
+		case ev, ok := <-w.fs.Events:
 			if !ok {
-				return nil
+				return
 			}
-			if ev.Has(fsnotify.Create) {
-				if st, err := os.Stat(ev.Name); err == nil && st.IsDir() && !IsIgnoredDir(filepath.Base(ev.Name)) {
-					_ = addRecursive(w, ev.Name)
-				}
-			}
-			if !ev.Has(fsnotify.Write) && !ev.Has(fsnotify.Create) && !ev.Has(fsnotify.Remove) && !ev.Has(fsnotify.Rename) {
+			if ev.Op == fsnotify.Chmod {
 				continue
 			}
-			if !IsRelevantFile(ev.Name) {
-				continue
-			}
-			pending[ev.Name] = struct{}{}
-			if IsBuildFile(ev.Name) {
-				buildChanged = true
-			}
-			if timer == nil {
-				timer = time.NewTimer(debounce)
-				timerCh = timer.C
-			} else {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
+			deep := inside(recursive, ev.Name)
+			if ev.Has(fsnotify.Create) && deep {
+				if st, err := os.Stat(ev.Name); err == nil && st.IsDir() {
+					w.addTree(ev.Name)
 				}
-				timer.Reset(debounce)
 			}
-		case <-timerCh:
-			timerCh = nil
+			if relevant(ev.Name, deep) {
+				timer = time.After(debounce)
+			}
+		case <-timer:
 			timer = nil
-			flush()
-		case err, ok := <-w.Errors:
-			if !ok {
-				return nil
+			select {
+			case w.Changes <- struct{}{}:
+			default:
 			}
-			fmt.Fprintf(os.Stderr, "[jrun] watch error: %v\n", err)
+		case err, ok := <-w.fs.Errors:
+			if !ok {
+				return
+			}
+			fmt.Fprintf(os.Stderr, "[jrun] vigilancia de archivos: %v\n", err)
 		}
 	}
 }
 
-func addRecursive(w *fsnotify.Watcher, root string) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+func inside(dirs map[string]bool, path string) bool {
+	for d := filepath.Dir(path); ; d = filepath.Dir(d) {
+		if dirs[d] {
+			return true
 		}
-		if d.IsDir() {
-			if IsIgnoredDir(d.Name()) {
+		if filepath.Dir(d) == d {
+			return false
+		}
+	}
+}
+
+// relevant descarta temporales de editores. Fuera de las carpetas de fuentes solo cuentan .java y archivos de build.
+func relevant(path string, deep bool) bool {
+	n := filepath.Base(path)
+	if strings.HasSuffix(n, "~") || strings.HasPrefix(n, ".#") || strings.HasSuffix(n, ".swp") ||
+		strings.HasSuffix(n, ".swx") || strings.HasSuffix(n, ".tmp") || n == "4913" || strings.HasSuffix(n, "___jb_tmp___") {
+		return false
+	}
+	if deep {
+		return true
+	}
+	switch filepath.Ext(n) {
+	case ".java", ".gradle", ".kts":
+		return true
+	}
+	return n == "pom.xml" || n == "gradle.properties" || n == ".sdkmanrc"
+}
+
+func (w *Watcher) add(dir string) {
+	if err := w.fs.Add(dir); err != nil && !os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "[jrun] no se puede vigilar %s: %v\n", dir, err)
+	}
+}
+
+func (w *Watcher) addTree(root string) {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		switch d.Name() {
+		case ".git", ".jrun", ".gradle", ".idea", "node_modules", "build", "target":
+			// Un paquete Java también puede llamarse build o target: solo se omiten en la raíz o junto a src.
+			_, err := os.Stat(filepath.Join(filepath.Dir(path), "src"))
+			if filepath.Dir(path) == root || err == nil {
 				return fs.SkipDir
 			}
-			return w.Add(path)
 		}
+		w.add(path)
 		return nil
 	})
 }

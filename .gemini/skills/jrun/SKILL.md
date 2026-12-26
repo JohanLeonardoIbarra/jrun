@@ -1,105 +1,52 @@
 ---
 name: jrun
-description: Fast terminal runner and watcher for Java and Spring Boot projects (Gradle and Maven) with SDKMAN! integration. Use when starting, watching, diagnosing, or configuring Java/Spring Boot applications from the command line without Gradle/Maven startup overhead.
+description: Compiles, runs and hot-reloads Java and Spring Boot projects (Gradle, Maven, multi-module, Lombok, MapStruct, or plain .java files) through a warm background daemon. Use when starting, reloading, compiling or diagnosing Java applications from the command line on Linux, WSL or macOS.
 ---
 
-# jrun — Fast Java & Spring Boot CLI Runner
+# jrun
 
-`jrun` brings IntelliJ-like fast startup and incremental compilation to the terminal for Gradle and Maven projects, while managing JDK, Gradle, and Maven versions through SDKMAN!.
+Replaces `gradle bootRun`, `mvn spring-boot:run` and `javac` for local development. A daemon keeps javac and the project
+state in memory. jrun writes its messages to stderr in Spanish; stdout belongs to the app. The exit code is the app's.
 
-## Binary Location
-- Built binary: `/Users/johan/Code/gradle-tools/jrun` (or `jrun` if installed in `$PATH` via `go install .` inside `/Users/johan/Code/gradle-tools`).
-- Source repository: `/Users/johan/Code/gradle-tools`.
+## Workflow for agents
 
----
-
-## Core Workflow for AI Agents
-
-1. **Diagnose Project & Toolchains First (when unfamiliar with a repo)**
+1. Check that the code compiles. This is the fastest feedback loop; prefer it after every edit:
    ```bash
-   jrun doctor -C /path/to/project
+   jrun build -C /path/to/project
    ```
-   Reports SDKMAN! status, installed `java`/`gradle`/`maven` candidates, system `PATH` binaries, detected build system (`gradle` or `maven`), wrapper (`gradlew`/`mvnw`), and `.sdkmanrc` resolution.
+   Exit code 1 means compile errors, printed as `file:line: message`.
 
-2. **Verify Launch Command Without Starting the Server (`--dry-run`)**
+2. Run a program that ends by itself:
    ```bash
-   jrun run -C /path/to/project --dry-run -v
+   jrun run -C /path/to/project -- arg1 arg2
+   jrun run path/to/File.java
    ```
-   - Cold cache: runs Gradle (`classes _jrunResolve`) or Maven (`compile dependency:build-classpath`) once and stores state in `<project>/.jrun/cache.json`.
-   - Warm cache: skips Gradle/Maven completely and prints the exact `java @.jrun/run.argfile -XX:TieredStopAtLevel=1 <MainClass>` command in milliseconds.
 
-3. **Run the Application**
+3. For servers, start `dev` in the background once and trigger reloads explicitly:
    ```bash
-   jrun run -C /path/to/project
+   jrun dev -C /path/to/project --no-watch      # background process
+   jrun reload -C /path/to/project              # after each set of edits
    ```
-   - Automatically performs incremental compilation on cache hit (direct `javac` + resource sync, or delegates to Gradle/Maven daemon if Lombok, MapStruct, or QueryDSL are detected in the classpath).
-   - Launches `java` directly with `-XX:TieredStopAtLevel=1` for fast startup.
-   - Note: Spring Boot web apps run as long-lived foreground processes until `SIGINT`/`SIGTERM`.
+   `reload` waits for the result and prints `hot swap: N clases`, `recursos actualizados`, `reinicio: <reason>`,
+   `sin cambios` or `no compila` (exit code 1; the app keeps running the previous version, and the errors are in the
+   output of `jrun dev`). After a restart, poll the app until it answers.
 
-4. **Watch Mode (Auto-Compile & Restart on Save)**
-   ```bash
-   jrun watch -C /path/to/project
-   ```
-   Monitors `src/main`, `gradle/`, and root build files (`build.gradle*`, `pom.xml`, `.sdkmanrc`) with a 250ms debounce, compiles incrementally, and restarts the JVM.
+## When something fails
 
----
+- `hay varios módulos ejecutables` / `hay varias clases con main`: pass `--module` or `--main` with a listed value.
+- No JDK, or the wrong one: `jrun doctor`, then `jrun jdk install [21]` (downloads Temurin into `~/.jdks`).
+- Gradle or Maven fails: the last lines are shown; use `-v` for all of them.
+- Classes go to `target/classes` of each module (also for Gradle); jrun state lives in `.jrun/`.
+- The result looks stale: `jrun build --refresh` re-imports the project and recompiles everything.
+- `internal error`/`error interno del daemon`: details are in `~/.jrun/d/*.log`; `jrun stop` starts fresh.
 
-## Common Patterns
+## Reference
 
-### Custom `application.yml` / Spring Profiles
-Pass Spring Boot arguments after `--` (or via `--jvm-arg`):
-```bash
-# Use an external application.yml
-jrun run -C /path/to/project -- --spring.config.location=file:/path/to/application.yml
+Commands: `run`, `dev`, `reload`, `build`, `status`, `stop`, `doctor`, `jdk list`, `jdk install`, `clean`.
 
-# Merge/override with an external application.yml
-jrun run -C /path/to/project -- --spring.config.additional-location=file:/path/to/application.yml
+Flags: `-C <dir>`, `-v`, `--module`, `--main`, `--jvm-arg` (repeatable), `--debug[=port]`, `--refresh`,
+`--dry-run` (run), `--no-watch` (dev).
 
-# Activate a Spring profile or custom port
-jrun run -C /path/to/project -- --spring.profiles.active=dev --server.port=8081
-```
+Spring profile or port: `jrun dev -- --spring.profiles.active=dev --server.port=8081`.
 
-### SDKMAN! Version Management
-```bash
-# List installed SDKMAN! candidates
-jrun sdk list
-jrun sdk list java
-
-# Print resolved JAVA_HOME, GRADLE_HOME, MAVEN_HOME, PATH for a project
-jrun sdk env -C /path/to/project
-
-# Install a missing tool version via SDKMAN!
-jrun sdk install java 21.0.5-tem
-
-# Auto-install versions declared in .sdkmanrc when running
-jrun run -C /path/to/project --auto-install
-```
-
-### Cache & Troubleshooting
-```bash
-# Force re-resolving classpath and main class (e.g. after external dependency changes)
-jrun run -C /path/to/project --refresh
-
-# Clear .jrun/ cache directory
-jrun clean -C /path/to/project
-```
-
----
-
-## Command & Flag Reference
-
-| Command | Purpose |
-| :--- | :--- |
-| `jrun doctor` | Inspect SDKMAN!, installed candidates, `PATH` binaries, and project detection |
-| `jrun run [-- app-args...]` | Incremental compile (on cache hit) + direct JVM launch |
-| `jrun watch [-- app-args...]` | Watch source/resource/build files, recompile, and restart JVM |
-| `jrun sdk list [java\|gradle\|maven]` | List installed SDKMAN! candidates |
-| `jrun sdk env` | Print resolved `JAVA_HOME`, `GRADLE_HOME`, `MAVEN_HOME`, `PATH` |
-| `jrun sdk install <tool> <version>` | Install a candidate via `sdkman-init.sh` |
-| `jrun clean` | Remove `<project>/.jrun/` cache directory |
-
-### Key Flags
-- Global: `-C, --dir <path>` (project directory, default `.`), `-v, --verbose`
-- `run` & `watch`: `--refresh`, `--no-fast-startup`, `--main <fqcn>`, `--jvm-arg <arg>` (repeatable), `--auto-install`
-- `run` only: `--dry-run`, `--compile` (force build tool compile on cache hit)
-- `watch` only: `--force-build-tool` (always use Gradle/Maven instead of direct `javac`)
+Not supported: Kotlin, Groovy, Scala, running tests, native Windows.

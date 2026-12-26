@@ -1,0 +1,18 @@
+subprojects {
+    apply plugin: 'java'
+    repositories { mavenCentral() }
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.compilerArgs << '-Xlint:all,-options,-processing,-serial,-deprecation'
+    }
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+}
+
+// Deja los JAR donde go:embed los recoge.
+tasks.register('assets', Copy) {
+    subprojects.each { p -> from(p.tasks.named('jar')) }
+    into '../internal/assets/jars'
+}
